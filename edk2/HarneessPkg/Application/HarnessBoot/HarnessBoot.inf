@@ -1,0 +1,37 @@
+[Defines]
+  INF_VERSION    = 0x00010006
+  BASE_NAME      = HarnessBoot
+  FILE_GUID      = 8A7B6C5D-4E3F-4A2B-9C1D-223344556677
+  MODULE_TYPE    = UEFI_APPLICATION
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = UefiMain
+
+[Sources]
+  Main.c
+  ElfLoader.c
+  ElfLoader.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  HarneessPkg/HarneessPkg.dec
+
+[LibraryClasses]
+  UefiApplicationEntryPoint
+  UefiLib
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  MemoryAllocationLib
+  BaseMemoryLib
+  BaseLib
+  PrintLib
+  DebugLib
+
+[Protocols]
+  gEfiLoadedImageProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+  gEfiGraphicsOutputProtocolGuid
+
+[Guids]
+  gEfiAcpiTableGuid
+  gEfiAcpi10TableGuid

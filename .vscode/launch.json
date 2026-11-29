@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "QEMU Kernel (gdb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "internalConsoleOptions": "neverOpen",
+      "program": "${workspaceFolder}/build/kernel.elf",
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "miDebuggerPath": "D:/cygwin64/bin/gdb.exe",
+      "targetArchitecture": "x64",
+      "sourceFileMap": {
+        "/cygdrive/d/project/harness-os": "D:/project/harness-os"
+      },
+      "customLaunchSetupCommands": [
+        {
+          "text": "set osabi none"
+        },
+        {
+          "text": "set architecture i386:x86-64"
+        },
+        {
+          "text": "target remote 127.0.0.1:1234"
+        }
+      ],
+      "launchCompleteCommand": "exec-continue"
+    }
+  ]
+}

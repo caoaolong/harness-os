@@ -1,0 +1,8 @@
+[Defines]
+  DEC_SPECIFICATION = 0x00010005
+  PACKAGE_NAME      = HarneessPkg
+  PACKAGE_GUID      = A1B2C3D4-E5F6-4A7B-8C9D-112233445566
+  PACKAGE_VERSION   = 1.0
+
+[Includes]
+  Include

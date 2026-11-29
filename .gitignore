@@ -1,0 +1,38 @@
+# harness-os ignore rules, modeled on csos-v2-teach/.gitignore
+# Strategy: ignore all of edk2 upstream, only track self-developed boot package.
+
+# --- edk2: ignore everything by default ---
+edk2/*
+# --- whitelist: HarnessOS bootloader ---
+!edk2/HarneessPkg/
+!edk2/HarneessPkg/**
+# build entry for HarneessPkg (root-level .bat would otherwise be ignored by edk2/*)
+!edk2/HarneessPkg.bat
+# NOTE: edk2/CsosBootPkg/ is intentionally NOT whitelisted (legacy, replaced by HarneessPkg).
+# NOTE: edk2/Conf/, edk2/Build/, BaseTools output are covered by edk2/*, regenerated locally via edksetup.bat.
+
+# --- kernel / build outputs ---
+build/
+*.elf
+*.efi
+*.fd
+*.o
+*.d
+
+# --- QEMU artifacts: large local images, GitHub 100MB limit ---
+/qemu/*.img
+/qemu/*.vhd
+/qemu/*.vdi
+/qemu/vbox/
+/qemu/hda-contents/
+/qemu/*.log
+debug.log
+
+# --- examples (if any) ---
+/examples/**/build/
+
+# --- editor / python / VS ---
+.vs/
+*.pyc
+__pycache__/
+.opencode/

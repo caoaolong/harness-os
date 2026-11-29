@@ -1,0 +1,7 @@
+# Connect only one GDB client to this QEMU instance.
+set osabi none
+set architecture i386:x86-64
+set substitute-path /cygdrive/d/project/harness-os D:/project/harness-os
+directory /cygdrive/d/project/harness-os
+file /cygdrive/d/project/harness-os/build/kernel.elf
+target remote 127.0.0.1:1234
