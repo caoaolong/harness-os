@@ -3,6 +3,7 @@
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
+#include <kernel/memory/heap.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/vmm.h>
 #include <kernel/paging.h>
@@ -112,6 +113,7 @@ void kernel_main(harness_boot_info_t *boot_info)
 
     init_pmm(boot_info);
     init_vmm(boot_info);
+    init_heap();
 
     ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)read_cr3());
     ksuccess("kernel stack=%uKiB\n", HARNESS_KERNEL_STACK_BYTES / 1024U);
