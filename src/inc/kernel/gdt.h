@@ -49,4 +49,12 @@ void init_gdt(void);
 void set_gdt_entry(int selector, uint32_t base, uint32_t limit, uint16_t attr);
 uint64_t gdt_base(void);
 
+/* AP entry: reload the shared kernel GDT + TSS selector, no rebuild. */
+void gdt_reload(void);
+
+/* AP entry: reload GDT but leave TR alone; the shared TSS descriptor
+   is already marked busy by the BSP's LTR, and a second LTR would #GP
+   before the AP has an IDT. Per-CPU TSS comes later. */
+void gdt_reload_ap(void);
+
 #endif /* HARNESS_GDT_H */

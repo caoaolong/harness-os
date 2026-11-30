@@ -121,3 +121,15 @@ void init_gdt(void) {
     load_gdt();
     load_tss();
 }
+
+void gdt_reload(void) {
+    load_gdt();
+    load_tss();
+}
+
+/* AP entry: reload the shared GDT but leave TR alone. The single TSS
+   descriptor is already marked busy by the BSP's LTR; a second LTR
+   would #GP before the AP has an IDT. Per-CPU TSS comes later. */
+void gdt_reload_ap(void) {
+    load_gdt();
+}

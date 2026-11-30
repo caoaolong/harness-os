@@ -59,6 +59,9 @@ void init_idt(void);
 void set_interrupt_gate(int vector, uint64_t offset, uint16_t selector, uint16_t attr);
 uint64_t idt_base(void);
 
+/* AP entry: reload the shared IDT. */
+void idt_reload(void);
+
 /* Single C dispatcher for all CPU vectors (no scheduler yet). */
 void isr_dispatch(exception_frame_t *frame);
 

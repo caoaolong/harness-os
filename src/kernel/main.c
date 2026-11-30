@@ -1,9 +1,11 @@
 #include <kernel/bootinfo.h>
+#include <kernel/acpi.h>
 #include <kernel/config.h>
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
 #include <kernel/kbd.h>
+#include <kernel/lapic.h>
 #include <kernel/memory/heap.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/vmm.h>
@@ -11,6 +13,7 @@
 #include <kernel/pic.h>
 #include <kernel/pit.h>
 #include <kernel/serial.h>
+#include <kernel/smp.h>
 #include <kernel/timer.h>
 
 #define HARNESS_KERNEL_STACK_BYTES (64U * 1024U)
@@ -117,6 +120,10 @@ void kernel_main(harness_boot_info_t *boot_info)
         timer_set_hz(PIT_DEFAULT_HZ);
     }
     init_kbd();
+
+    init_acpi(boot_info);
+    init_lapic();
+    init_smp();
 
     ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)read_cr3());
     ksuccess("kernel stack=%uKiB\n", HARNESS_KERNEL_STACK_BYTES / 1024U);

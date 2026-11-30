@@ -1,7 +1,9 @@
+#include <kernel/acpi.h>
 #include <kernel/config.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/pmm_allocator.h>
 #include <kernel/serial.h>
+#include <kernel/smp.h>
 
 /* Identity map covers the low 4GiB; anything above is out of reach for now. */
 #define PMM_MAX_PHYS 0x100000000ULL
@@ -234,6 +236,10 @@ void init_pmm(harness_boot_info_t *boot) {
     /* BootInfo fixed page. */
     active_ops->mark_used(HARNESS_BOOT_INFO_ADDR, HARNESS_BOOT_INFO_ADDR + PAGE_SIZE);
     keep_range(kept, &kept_count, HARNESS_BOOT_INFO_ADDR, HARNESS_BOOT_INFO_ADDR + PAGE_SIZE);
+
+    /* AP trampoline page (SIPI vector); APs execute from here in real mode. */
+    active_ops->mark_used(SMP_TRAMPOLINE_PHYS, SMP_TRAMPOLINE_PHYS + PAGE_SIZE);
+    keep_range(kept, &kept_count, SMP_TRAMPOLINE_PHYS, SMP_TRAMPOLINE_PHYS + PAGE_SIZE);
 
     /* UEFI memory map + raw harness.cfg text (EfiLoaderData, reclaimed later
        only after parse_boot_config ran, which main() guarantees). */

@@ -19,6 +19,9 @@ KERNEL_OBJS = $(patsubst $(SRC_DIR)/%.S,$(BUILD_DIR)/%.o,$(KERNEL_SRCS_S)) \
               $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(KERNEL_SRCS_C))
 KERNEL_DEPS = $(KERNEL_OBJS:.o=.d)
 
+# Symmetric multiprocessing: APs are started via INIT-SIPI (needs >1).
+SMP ?= 4
+
 all: $(KERNEL)
 
 -include $(KERNEL_DEPS)
@@ -53,7 +56,7 @@ master: $(KERNEL) edk2-build
 
 qemu: master
 	qemu-system-x86_64 \
-		-s -S -m 512M -smp 1 \
+		-s -S -m 512M -smp $(SMP) \
 		-bios edk2/Build/OvmfX64/NOOPT_VS2026/FV/OVMF.fd \
 		-drive format=raw,file=fat:rw:qemu/hda-contents \
 		-net none -vga std -serial stdio \

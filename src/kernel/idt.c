@@ -60,6 +60,10 @@ static void load_idt(void) {
     __asm__ volatile("lidt %0" : : "m"(idtr) : "memory");
 }
 
+void idt_reload(void) {
+    load_idt();
+}
+
 static void install_gate(int vector, void (*stub)(void)) {
     set_interrupt_gate(vector, (uint64_t)(uintptr_t)stub, KERNEL_CODE_SEG,
                        GATE_ATTR_P | GATE_ATTR_DPL0 | GATE_TYPE_INTERRUPT);
