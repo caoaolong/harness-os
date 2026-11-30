@@ -147,6 +147,14 @@ void fb_putc(char c) {
         s_cx = 0;
         return;
     }
+    if (u == '\b') {
+        /* Destructive backspace: erase the cell under the cursor. */
+        if (s_cx > 0) {
+            s_cx--;
+            draw_glyph(s_cx * FONT_W, s_cy * FONT_H, fb_font_glyph(' '));
+        }
+        return;
+    }
 
     px = s_cx * FONT_W;
     py = s_cy * FONT_H;

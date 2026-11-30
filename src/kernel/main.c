@@ -3,11 +3,15 @@
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
+#include <kernel/kbd.h>
 #include <kernel/memory/heap.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/vmm.h>
 #include <kernel/paging.h>
+#include <kernel/pic.h>
+#include <kernel/pit.h>
 #include <kernel/serial.h>
+#include <kernel/timer.h>
 
 #define HARNESS_KERNEL_STACK_BYTES (64U * 1024U)
 
@@ -95,15 +99,6 @@ void kernel_main(harness_boot_info_t *boot_info)
     init_gdt();
     init_idt();
 
-    if (!long_mode_active())
-    {
-        kfailure("long mode became inactive after gdt/idt init\n");
-        for (;;)
-        {
-            __asm__ volatile("cli\n\thlt");
-        }
-    }
-
     if (!long_mode_active()) {
         kfailure("long mode became inactive after gdt/idt init\n");
         for (;;) {
@@ -115,6 +110,14 @@ void kernel_main(harness_boot_info_t *boot_info)
     init_vmm(boot_info);
     init_heap();
 
+    init_pic();
+    if (init_pit(PIT_DEFAULT_HZ) != 0) {
+        kfailure("PIT init failed, timer IRQ stays masked\n");
+    } else {
+        timer_set_hz(PIT_DEFAULT_HZ);
+    }
+    init_kbd();
+
     ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)read_cr3());
     ksuccess("kernel stack=%uKiB\n", HARNESS_KERNEL_STACK_BYTES / 1024U);
     ksuccess("GDT=%p IDT=%p\n", (void *)gdt_base(), (void *)idt_base());
@@ -125,10 +128,14 @@ void kernel_main(harness_boot_info_t *boot_info)
              (void *)(uintptr_t)boot_info->memory_map,
              (void *)(uintptr_t)boot_info->rsdp);
     boot_config_summary();
-    ksuccess("long-mode kernel ready; interrupts remain masked\n");
+    ksuccess("long-mode kernel ready; enabling timer+keyboard IRQ\n");
 
-    for (;;)
-    {
-        __asm__ volatile("cli\n\thlt");
+    pic_unmask(0);
+    pic_unmask(1);
+    __asm__ volatile("sti");
+
+    for (;;) {
+        /* woken by each IRQ, then straight back to sleep */
+        __asm__ volatile("hlt");
     }
 }

@@ -1,6 +1,8 @@
 #include <kernel/idt.h>
 #include <kernel/gdt.h>
+#include <kernel/kbd.h>
 #include <kernel/serial.h>
+#include <kernel/timer.h>
 
 static idt_entry_t idt[IDT_SIZE];
 
@@ -28,6 +30,11 @@ extern void isr_simd_fp(void);
 extern void isr_virtualization(void);
 extern void isr_control_protect(void);
 extern void isr_default(void);
+extern void isr_timer(void);
+extern void isr_kbd(void);
+extern void isr_spurious7(void);
+extern void isr_spurious15(void);
+extern void isr_spurious(void);
 
 void set_interrupt_gate(int vector, uint64_t offset, uint16_t selector, uint16_t attr) {
     idt_entry_t *entry;
@@ -82,6 +89,11 @@ static const char *vector_name(uint64_t vector) {
     case 19: return "simd_fp";
     case 20: return "virtualization";
     case 21: return "control_protection";
+    case 32: return "irq0_timer";
+    case 33: return "irq1_keyboard";
+    case 39: return "irq7_spurious";
+    case 47: return "irq15_spurious";
+    case 256: return "default";
     default: return "unknown";
     }
 }
@@ -93,6 +105,20 @@ static uint64_t read_cr2(void) {
 }
 
 void isr_dispatch(exception_frame_t *frame) {
+    /* Hardware IRQs return to the interrupted context; everything
+       else is a fatal CPU exception. */
+    if (frame->vector == 32) {
+        handler_timer();
+        return;
+    }
+    if (frame->vector == 33) {
+        handler_kbd();
+        return;
+    }
+    if (frame->vector == 39 || frame->vector == 47 || frame->vector == 255) {
+        /* Spurious PIC IRQ: no EOI, just return. */
+        return;
+    }
     if (frame->vector == 14) {
         kfailure("page_fault err=0x%x rip=0x%p cr2=0x%p\n",
                  (unsigned int)frame->error_code, (void *)frame->rip,
@@ -141,6 +167,11 @@ void init_idt(void) {
     install_gate(19, isr_simd_fp);
     install_gate(20, isr_virtualization);
     install_gate(21, isr_control_protect);
+    install_gate(32, isr_timer);
+    install_gate(33, isr_kbd);
+    install_gate(39, isr_spurious7);
+    install_gate(47, isr_spurious15);
+    install_gate(255, isr_spurious);
 
     load_idt();
 }
