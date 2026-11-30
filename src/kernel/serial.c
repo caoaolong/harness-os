@@ -1,3 +1,4 @@
+#include <kernel/fb.h>
 #include <kernel/paging.h>
 #include <kernel/serial.h>
 
@@ -42,13 +43,19 @@ void serial_write(const char *text) {
     }
 }
 
-void kprintf(const char *format, ...) {
-    va_list arguments;
-    va_start(arguments, format);
+static void serial_emit(char character) {
+    serial_putc(character);
+}
 
+static void fb_emit(char character) {
+    /* No-op until fb_init(); serial-only machines keep working. */
+    fb_putc(character);
+}
+
+static void kvprintf(void (*emit)(char), const char *format, va_list arguments) {
     while (*format != '\0') {
         if (*format != '%') {
-            serial_putc(*format++);
+            emit(*format++);
             continue;
         }
 
@@ -56,11 +63,17 @@ void kprintf(const char *format, ...) {
         switch (*format) {
         case 's': {
             const char *text = va_arg(arguments, const char *);
-            serial_write(text != 0 ? text : "(null)");
+
+            if (text == 0) {
+                text = "(null)";
+            }
+            while (*text != '\0') {
+                emit(*text++);
+            }
             break;
         }
         case 'c':
-            serial_putc((char)va_arg(arguments, int));
+            emit((char)va_arg(arguments, int));
             break;
         case 'u': {
             unsigned int value = va_arg(arguments, unsigned int);
@@ -71,7 +84,7 @@ void kprintf(const char *format, ...) {
                 value /= 10;
             } while (value != 0);
             while (count != 0) {
-                serial_putc(digits[--count]);
+                emit(digits[--count]);
             }
             break;
         }
@@ -90,20 +103,61 @@ void kprintf(const char *format, ...) {
                 value >>= 4;
             } while (value != 0);
             while (count != 0) {
-                serial_putc(digits[--count]);
+                emit(digits[--count]);
             }
             break;
         }
         case '%':
-            serial_putc('%');
+            emit('%');
             break;
         default:
-            serial_putc('%');
-            serial_putc(*format);
+            emit('%');
+            emit(*format);
             break;
         }
         ++format;
     }
+}
 
-    va_end(arguments);
+void kprintf(const char *format, ...) {
+    va_list serial_args, fb_args;
+
+    va_start(serial_args, format);
+    va_copy(fb_args, serial_args);
+    kvprintf(serial_emit, format, serial_args);
+    va_end(serial_args);
+    kvprintf(fb_emit, format, fb_args);
+    va_end(fb_args);
+}
+
+void ksuccess(const char *format, ...) {
+    va_list serial_args, fb_args;
+
+    serial_write("[" LOG_GREEN "SUCCESS" LOG_RESET "] ");
+    fb_set_color(FB_GREEN);
+    fb_write("[SUCCESS] ");
+    fb_set_color(FB_WHITE);
+
+    va_start(serial_args, format);
+    va_copy(fb_args, serial_args);
+    kvprintf(serial_emit, format, serial_args);
+    va_end(serial_args);
+    kvprintf(fb_emit, format, fb_args);
+    va_end(fb_args);
+}
+
+void kfailure(const char *format, ...) {
+    va_list serial_args, fb_args;
+
+    serial_write("[" LOG_RED "FAILURE" LOG_RESET "] ");
+    fb_set_color(FB_RED);
+    fb_write("[FAILURE] ");
+    fb_set_color(FB_WHITE);
+
+    va_start(serial_args, format);
+    va_copy(fb_args, serial_args);
+    kvprintf(serial_emit, format, serial_args);
+    va_end(serial_args);
+    kvprintf(fb_emit, format, fb_args);
+    va_end(fb_args);
 }

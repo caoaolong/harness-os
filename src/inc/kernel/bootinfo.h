@@ -28,6 +28,11 @@ typedef struct {
   uint64_t inference_reserved_size;
 
   uint32_t boot_flags;
+
+  // Raw harness.cfg text kept by the loader (EfiLoaderData pages, 0 if absent).
+  // Parsed by parse_boot_config() before PMM init reclaims those pages.
+  uint64_t config_addr;
+  uint64_t config_size;
 } harness_boot_info_t;
 
 typedef void (*harness_kernel_entry_t)(harness_boot_info_t *);

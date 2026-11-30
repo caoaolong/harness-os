@@ -8,6 +8,8 @@
 
 [Sources]
   Main.c
+  BootConfig.c
+  BootConfig.h
   ElfLoader.c
   ElfLoader.h
 

@@ -23,9 +23,11 @@ typedef struct {
   UINT64 InferenceReservedBase;   // AI inference reserved region
   UINT64 InferenceReservedSize;   // filled by kernel later, 0 for now
   UINT32 BootFlags;               // reserved
+  UINT64 ConfigAddr;              // raw harness.cfg text (EfiLoaderData pages, 0 if absent)
+  UINT64 ConfigSize;              // bytes of harness.cfg (0 if absent)
 } HARNESS_BOOT_INFO;
 
-STATIC_ASSERT (sizeof (HARNESS_BOOT_INFO) == 96, "Harness BootInfo ABI must stay 96 bytes");
+STATIC_ASSERT (sizeof (HARNESS_BOOT_INFO) == 112, "Harness BootInfo ABI must stay 112 bytes");
 STATIC_ASSERT (OFFSET_OF (HARNESS_BOOT_INFO, Rsdp) == 64, "Harness BootInfo Rsdp offset mismatch");
 STATIC_ASSERT (OFFSET_OF (HARNESS_BOOT_INFO, InferenceReservedBase) == 72, "Harness BootInfo inference offset mismatch");
 

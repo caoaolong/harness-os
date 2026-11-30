@@ -13,8 +13,8 @@ KERNEL = $(BUILD_DIR)/kernel.elf
 CFLAGS = -std=c11 -ffreestanding -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -g -O0 -mcmodel=large -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(INC_DIR) -MMD -MP -Wall -Wextra -Werror
 ASFLAGS = -g -mcmodel=large
 
-KERNEL_SRCS_C = $(wildcard $(KERNEL_DIR)/*.c)
-KERNEL_SRCS_S = $(wildcard $(KERNEL_DIR)/*.S)
+KERNEL_SRCS_C = $(wildcard $(KERNEL_DIR)/*.c) $(wildcard $(KERNEL_DIR)/*/*.c)
+KERNEL_SRCS_S = $(wildcard $(KERNEL_DIR)/*.S) $(wildcard $(KERNEL_DIR)/*/*.S)
 KERNEL_OBJS = $(patsubst $(SRC_DIR)/%.S,$(BUILD_DIR)/%.o,$(KERNEL_SRCS_S)) \
               $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(KERNEL_SRCS_C))
 KERNEL_DEPS = $(KERNEL_OBJS:.o=.d)
@@ -49,6 +49,7 @@ master: $(KERNEL) edk2-build
 	mkdir -p qemu/hda-contents/EFI/BOOT
 	cp -f edk2/Build/HarneessPkg/DEBUG_VS2026/X64/HarnessBoot.efi qemu/hda-contents/EFI/BOOT/BOOTX64.EFI
 	cp -f $(KERNEL) qemu/hda-contents/kernel.elf
+	cp -f qemu/harness.cfg qemu/hda-contents/harness.cfg
 
 qemu: master
 	qemu-system-x86_64 \

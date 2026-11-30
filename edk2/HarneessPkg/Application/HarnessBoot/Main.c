@@ -8,6 +8,7 @@
 #include <Protocol/GraphicsOutput.h>
 #include <Guid/Acpi.h>
 
+#include "BootConfig.h"
 #include "ElfLoader.h"
 #include <HarnessBootInfo.h>
 
@@ -58,6 +59,8 @@ UefiMain (
   UINTN                           DescriptorSize;
   UINT32                          DescriptorVersion;
   UINTN                           Retry;
+  EFI_PHYSICAL_ADDRESS            CfgAddr;
+  UINTN                           CfgSize;
 
   (VOID)SystemTable;
 
@@ -99,6 +102,19 @@ UefiMain (
     return Status;
   }
 
+  /* grub.cfg-style config: load and keep raw text for the kernel. */
+  /* Missing file is fine: CfgAddr/CfgSize stay 0, kernel uses defaults. */
+  CfgAddr = 0;
+  CfgSize = 0;
+  {
+    EFI_STATUS CfgStatus = LoadBootConfig (Root, L"\\harness.cfg", &CfgAddr, &CfgSize);
+    if (EFI_ERROR (CfgStatus) && (CfgStatus != EFI_NOT_FOUND)) {
+      Print (L"HarnessBoot: harness.cfg load error: %r (continue with defaults)\n", CfgStatus);
+      CfgAddr = 0;
+      CfgSize = 0;
+    }
+  }
+
   /* Step 3: Load kernel.elf */
   Status = LoadElf64 (Root, L"\\kernel.elf", &EntryPoint, &KernelBase);
   if (EFI_ERROR (Status)) {
@@ -135,6 +151,8 @@ UefiMain (
   BootInfo->InferenceReservedBase = 0;
   BootInfo->InferenceReservedSize = 0;
   BootInfo->BootFlags = 0;
+  BootInfo->ConfigAddr = (UINT64)CfgAddr;
+  BootInfo->ConfigSize = (UINT64)CfgSize;
 
   if (HasFramebuffer) {
     Print (L"HarnessBoot: FB %ux%u @0x%lx\n",

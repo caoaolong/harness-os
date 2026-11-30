@@ -94,13 +94,13 @@ static uint64_t read_cr2(void) {
 
 void isr_dispatch(exception_frame_t *frame) {
     if (frame->vector == 14) {
-        kprintf("[harness] PANIC: page_fault err=0x%x rip=0x%p cr2=0x%p\n",
-                (unsigned int)frame->error_code, (void *)frame->rip,
-                (void *)read_cr2());
+        kfailure("page_fault err=0x%x rip=0x%p cr2=0x%p\n",
+                 (unsigned int)frame->error_code, (void *)frame->rip,
+                 (void *)read_cr2());
     } else {
-        kprintf("[harness] PANIC: %s vector=%u err=0x%x rip=0x%p\n", vector_name(frame->vector),
-                (unsigned int)frame->vector, (unsigned int)frame->error_code,
-                (void *)frame->rip);
+        kfailure("%s vector=%u err=0x%x rip=0x%p\n", vector_name(frame->vector),
+                 (unsigned int)frame->vector, (unsigned int)frame->error_code,
+                 (void *)frame->rip);
     }
     for (;;) {
         __asm__ volatile("cli\n\thlt");
