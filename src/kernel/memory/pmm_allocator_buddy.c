@@ -109,13 +109,18 @@ static int isolate_to_single(uint64_t pfn) {
 
     unlink_free(order, base);
     while (order > 0) {
-        uint64_t high;
+        uint64_t half;
 
         order--;
-        high = base + (1ULL << order);
-        insert_free(order, high);
+        half = 1ULL << order;
+        if (pfn < base + half) {
+            insert_free(order, base + half);
+        } else {
+            insert_free(order, base);
+            base += half;
+        }
     }
-    return 1;
+    return base == pfn;
 }
 
 /* Free one allocated order-0 page with buddy coalescing. */
@@ -206,7 +211,9 @@ static void buddy_mark_used(uint64_t start, uint64_t end) {
     for (pfn = first; pfn < last; pfn++) {
         uint8_t st = page_state[pfn];
 
-        if ((st & BUDDY_STATE_ALLOCATED) != 0) {
+        /* Allocated heads carry 0x80|order; 0xFF means interior of a free
+           block (or unmanaged) and must still go through isolate. */
+        if (st != BUDDY_STATE_NONE && (st & BUDDY_STATE_ALLOCATED) != 0) {
             continue;
         }
         if (st <= BUDDY_MAX_ORDER || st == BUDDY_STATE_NONE) {

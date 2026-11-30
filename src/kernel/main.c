@@ -4,6 +4,7 @@
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
 #include <kernel/memory/pmm.h>
+#include <kernel/memory/vmm.h>
 #include <kernel/paging.h>
 #include <kernel/serial.h>
 
@@ -44,8 +45,6 @@ static void print_cpu_state(const char *stage)
                  (unsigned int)((efer >> 10) & 1U));
     }
 }
-
-extern uint64_t kernel_pml4[];
 
 void kernel_main(harness_boot_info_t *boot_info)
 {
@@ -104,36 +103,17 @@ void kernel_main(harness_boot_info_t *boot_info)
         }
     }
 
-    init_pmm(boot_info);
-
-    {
-        uint64_t single = alloc_page();
-        uint64_t block = alloc_pages(8);
-        uint64_t free_before = pmm_free_pages();
-
-        if (single == PMM_INVALID_ADDR || block == PMM_INVALID_ADDR)
-        {
-            kfailure("PMM self-test: alloc failed single=%p block8=%p\n",
-                     (void *)single, (void *)block);
+    if (!long_mode_active()) {
+        kfailure("long mode became inactive after gdt/idt init\n");
+        for (;;) {
+            __asm__ volatile("cli\n\thlt");
         }
-        else
-        {
-            ksuccess("PMM self-test: single=%p block8=%p free=%u\n", (void *)single,
-                     (void *)block, (unsigned int)free_before);
-        }
-        if (block != PMM_INVALID_ADDR)
-        {
-            free_pages(block, 8);
-        }
-        if (single != PMM_INVALID_ADDR)
-        {
-            free_page(single);
-        }
-        ksuccess("PMM self-test: after free free=%u\n",
-                 (unsigned int)pmm_free_pages());
     }
 
-    ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)kernel_pml4);
+    init_pmm(boot_info);
+    init_vmm(boot_info);
+
+    ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)read_cr3());
     ksuccess("kernel stack=%uKiB\n", HARNESS_KERNEL_STACK_BYTES / 1024U);
     ksuccess("GDT=%p IDT=%p\n", (void *)gdt_base(), (void *)idt_base());
     print_cpu_state("kernel page tables");
