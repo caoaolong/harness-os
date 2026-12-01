@@ -1,6 +1,7 @@
 #include <kernel/idt.h>
 #include <kernel/gdt.h>
 #include <kernel/kbd.h>
+#include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/timer.h>
 
@@ -32,6 +33,7 @@ extern void isr_control_protect(void);
 extern void isr_default(void);
 extern void isr_timer(void);
 extern void isr_kbd(void);
+extern void isr_yield(void);
 extern void isr_spurious7(void);
 extern void isr_spurious15(void);
 extern void isr_spurious(void);
@@ -95,6 +97,7 @@ static const char *vector_name(uint64_t vector) {
     case 21: return "control_protection";
     case 32: return "irq0_timer";
     case 33: return "irq1_keyboard";
+    case 34: return "sched_yield";
     case 39: return "irq7_spurious";
     case 47: return "irq15_spurious";
     case 256: return "default";
@@ -108,20 +111,23 @@ static uint64_t read_cr2(void) {
     return value;
 }
 
-void isr_dispatch(exception_frame_t *frame) {
-    /* Hardware IRQs return to the interrupted context; everything
-       else is a fatal CPU exception. */
+uint64_t isr_dispatch(exception_frame_t *frame) {
+    /* Timer and yield are the preemption points: handle the device
+       work, then let the scheduler choose who resumes next. */
     if (frame->vector == 32) {
         handler_timer();
-        return;
+        return schedule_from_irq(frame);
+    }
+    if (frame->vector == SCHED_YIELD_VECTOR) {
+        return schedule_from_irq(frame);
     }
     if (frame->vector == 33) {
         handler_kbd();
-        return;
+        return (uint64_t)(uintptr_t)frame;
     }
     if (frame->vector == 39 || frame->vector == 47 || frame->vector == 255) {
         /* Spurious PIC IRQ: no EOI, just return. */
-        return;
+        return (uint64_t)(uintptr_t)frame;
     }
     if (frame->vector == 14) {
         kfailure("page_fault err=0x%x rip=0x%p cr2=0x%p\n",
@@ -135,6 +141,7 @@ void isr_dispatch(exception_frame_t *frame) {
     for (;;) {
         __asm__ volatile("cli\n\thlt");
     }
+    return (uint64_t)(uintptr_t)frame;
 }
 
 uint64_t idt_base(void) {
@@ -173,6 +180,7 @@ void init_idt(void) {
     install_gate(21, isr_control_protect);
     install_gate(32, isr_timer);
     install_gate(33, isr_kbd);
+    install_gate(SCHED_YIELD_VECTOR, isr_yield);
     install_gate(39, isr_spurious7);
     install_gate(47, isr_spurious15);
     install_gate(255, isr_spurious);

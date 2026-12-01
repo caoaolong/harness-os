@@ -38,6 +38,9 @@ isr_common_stub:
     cld
     movq %rsp, %rdi
     call isr_dispatch
+    /* isr_dispatch returns the frame to resume (same task or a switched
+       one); adopt it before unwinding the saved registers. */
+    movq %rax, %rsp
 
     popq %r15
     popq %r14
@@ -87,6 +90,7 @@ DEF_ISR isr_default,         256, 0
 /* Hardware IRQs: no CPU error code; vector selects the C handler. */
 DEF_ISR isr_timer,           32, 0
 DEF_ISR isr_kbd,             33, 0
+DEF_ISR isr_yield,           34, 0
 DEF_ISR isr_spurious7,      39, 0
 DEF_ISR isr_spurious15,     47, 0
 DEF_ISR isr_spurious,       255, 0

@@ -62,7 +62,9 @@ uint64_t idt_base(void);
 /* AP entry: reload the shared IDT. */
 void idt_reload(void);
 
-/* Single C dispatcher for all CPU vectors (no scheduler yet). */
-void isr_dispatch(exception_frame_t *frame);
+/* Single C dispatcher for all CPU vectors. Returns the stack pointer to
+   resume: usually the same frame, or the next task's frame after a
+   timer/yield reschedule. */
+uint64_t isr_dispatch(exception_frame_t *frame);
 
 #endif /* HARNESS_IDT_H */

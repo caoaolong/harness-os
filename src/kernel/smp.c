@@ -5,6 +5,7 @@
 #include <kernel/lapic.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/vmm.h>
+#include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
 
@@ -164,6 +165,7 @@ void ap_main(void) {
     idt_reload();
     lapic_ap_init();
     apic_timer_start_calibrated();
+    sched_cpu_init();
 
     ksuccess("SMP AP apic_id=%u online\n", lapic_id());
     bootinfo_at_trampoline()->started = 1;

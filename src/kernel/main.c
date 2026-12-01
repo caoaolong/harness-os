@@ -1,6 +1,7 @@
 #include <kernel/bootinfo.h>
 #include <kernel/acpi.h>
 #include <kernel/config.h>
+#include <kernel/cpu.h>
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
@@ -13,11 +14,13 @@
 #include <kernel/paging.h>
 #include <kernel/pic.h>
 #include <kernel/pit.h>
+#include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
 #include <kernel/timer.h>
 
 #define HARNESS_KERNEL_STACK_BYTES (64U * 1024U)
+#define SCHED_WORKERS_PER_CPU 2U
 
 _Static_assert(sizeof(harness_boot_info_t) == 112, "BootInfo ABI must stay 112 bytes");
 
@@ -53,6 +56,55 @@ static void print_cpu_state(const char *stage)
                  (unsigned int)((cr4 >> 5) & 1U),
                  (unsigned int)((efer >> 10) & 1U));
     }
+}
+
+static volatile uint64_t g_worker_loops[256];
+
+/* Kernel-thread demo: a burst of work, a short sleep, and a periodic
+   line. Two threads per CPU let the timer demonstrate preemption, and
+   the sleeps exercise the wake path. */
+static void worker_thread(void)
+{
+    uint32_t cpu = sched_cpu_index();
+    uint64_t next_report = (uint64_t)timer_hz() * 10u;
+
+    for (;;)
+    {
+        uint64_t local = 0;
+        uint32_t i;
+
+        for (i = 0; i < 200000u; i++)
+        {
+            local++;
+            cpu_pause();
+        }
+        __sync_fetch_and_add(&g_worker_loops[cpu], local);
+
+        if (jiffies >= next_report)
+        {
+            next_report = jiffies + (uint64_t)timer_hz() * 10u;
+            kprintf("[worker] pid=%u cpu=%u loops=%u\n",
+                    (unsigned)sched_current()->pid, cpu,
+                    (unsigned)g_worker_loops[cpu]);
+        }
+        sched_sleep_jiffies((uint64_t)timer_hz() / 10u);
+    }
+}
+
+static void start_workers(void)
+{
+    uint32_t total = smp_cpu_count() * SCHED_WORKERS_PER_CPU;
+    uint32_t i;
+
+    for (i = 0; i < total; i++)
+    {
+        if (task_create(worker_thread, "worker") == 0)
+        {
+            kfailure("sched: worker %u create failed\n", i);
+            break;
+        }
+    }
+    ksuccess("sched: %u worker thread(s) across %u CPU(s)\n", total, smp_cpu_count());
 }
 
 void kernel_main(harness_boot_info_t *boot_info)
@@ -159,11 +211,14 @@ void kernel_main(harness_boot_info_t *boot_info)
         pic_unmask(1);
         ksuccess("interrupts: IRQ0/IRQ1 via PIC\n");
     }
+    init_sched();
+    start_workers();
+
     ksuccess("long-mode kernel ready; enabling interrupts\n");
     __asm__ volatile("sti");
 
     for (;;) {
-        /* woken by each IRQ, then straight back to sleep */
+        /* BSP idle: the scheduler resumes a task on the next tick */
         __asm__ volatile("hlt");
     }
 }
