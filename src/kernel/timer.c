@@ -1,10 +1,7 @@
 #include <kernel/ioapic.h>
 #include <kernel/lapic.h>
-#include <kernel/pic.h>
 #include <kernel/pit.h>
 #include <kernel/sched.h>
-#include <kernel/serial.h>
-#include <kernel/smp.h>
 #include <kernel/timer.h>
 
 static uint32_t g_timer_hz = PIT_DEFAULT_HZ;
@@ -49,21 +46,6 @@ void handler_timer(void) {
     if (!lapic_ready() || id == lapic_bsp_id()) {
         jiffies++;
         sched_wake_sleepers();
-
-        /* One line every 10 seconds proves IRQs flow end to end. */
-        if (jiffies % ((uint64_t)g_timer_hz * 10u) == 0) {
-            unsigned int i;
-
-            ksuccess("uptime %us, ticks:", (unsigned int)(jiffies / g_timer_hz));
-            for (i = 0; i < smp_cpu_count(); i++) {
-                uint8_t ap = smp_cpu_apic_id(i);
-
-                kprintf(" cpu%u=%u/sw%u", ap,
-                        (unsigned int)g_cpu_ticks[ap],
-                        (unsigned int)sched_switches(ap));
-            }
-            kprintf("\n");
-        }
     }
 
     irq_eoi(0);
