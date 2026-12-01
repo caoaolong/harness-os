@@ -3,6 +3,7 @@
 #include <kernel/ioapic.h>
 #include <kernel/kbd.h>
 #include <kernel/serial.h>
+#include <kernel/spinlock.h>
 
 #define KBD_DATA 0x60
 #define KBD_STATUS 0x64
@@ -15,6 +16,7 @@ static char kbd_buf[KBD_BUF_SIZE];
 static uint32_t kbd_head;
 static uint32_t kbd_tail;
 static uint32_t kbd_count;
+static spinlock_t kbd_lock = SPINLOCK_INIT;
 
 static int kbd_shift;
 static int kbd_e0;
@@ -50,23 +52,28 @@ static const char kbd_shifted[128] = {
 };
 
 static void kbd_push(char c) {
-    if (kbd_count >= KBD_BUF_SIZE) {
-        return;
+    uint64_t flags = spin_lock_irqsave(&kbd_lock);
+
+    if (kbd_count < KBD_BUF_SIZE) {
+        kbd_buf[kbd_head] = c;
+        kbd_head = (kbd_head + 1) % KBD_BUF_SIZE;
+        kbd_count++;
     }
-    kbd_buf[kbd_head] = c;
-    kbd_head = (kbd_head + 1) % KBD_BUF_SIZE;
-    kbd_count++;
+    spin_unlock_irqrestore(&kbd_lock, flags);
 }
 
 int kbd_getc(void) {
     char c;
+    uint64_t flags = spin_lock_irqsave(&kbd_lock);
 
     if (kbd_count == 0) {
+        spin_unlock_irqrestore(&kbd_lock, flags);
         return -1;
     }
     c = kbd_buf[kbd_tail];
     kbd_tail = (kbd_tail + 1) % KBD_BUF_SIZE;
     kbd_count--;
+    spin_unlock_irqrestore(&kbd_lock, flags);
     return (unsigned char)c;
 }
 

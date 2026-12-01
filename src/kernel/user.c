@@ -33,27 +33,33 @@ static void zero_page(void *page) {
     }
 }
 
-void user_spawn_demo(void) {
+void user_spawn_shell(void) {
     uint64_t *pml4;
     uint64_t blob_size;
-    uint64_t pages;
     uint64_t stack_page;
     task_t *t;
     uint64_t i;
 
-    pml4 = vmm_new_user_pml4(USER_IMAGE_BASE, USER_IMAGE_END);
+    blob_size = (uint64_t)(user_blob_end - user_blob_start);
+    if (blob_size == 0 || blob_size > USER_IMAGE_SIZE) {
+        kfailure("user: shell image %u bytes exceeds window\n",
+                 (unsigned)blob_size);
+        return;
+    }
+
+    pml4 = vmm_new_user_pml4(USER_IMAGE_BASE, USER_IMAGE_BASE + USER_IMAGE_SIZE);
     if (pml4 == 0) {
         kfailure("user: address space alloc failed\n");
         return;
     }
 
-    blob_size = (uint64_t)(user_blob_end - user_blob_start);
-    pages = (blob_size + PAGE_SIZE - 1) / PAGE_SIZE;
-    for (i = 0; i < pages; i++) {
+    /* Map the whole fixed window zeroed: the flat blob lands in the
+       first pages and .data/.bss get backing pages for free. */
+    for (i = 0; i < USER_IMAGE_PAGES; i++) {
         uint64_t phys = alloc_page();
         uint8_t *dst;
         uint64_t off = i * PAGE_SIZE;
-        uint64_t chunk = blob_size - off;
+        uint64_t chunk = 0;
         uint64_t j;
 
         if (phys == PMM_INVALID_ADDR) {
@@ -62,14 +68,17 @@ void user_spawn_demo(void) {
         }
         dst = (uint8_t *)(uintptr_t)phys;
         zero_page(dst);
-        if (chunk > PAGE_SIZE) {
-            chunk = PAGE_SIZE;
-        }
-        for (j = 0; j < chunk; j++) {
-            dst[j] = user_blob_start[off + j];
+        if (off < blob_size) {
+            chunk = blob_size - off;
+            if (chunk > PAGE_SIZE) {
+                chunk = PAGE_SIZE;
+            }
+            for (j = 0; j < chunk; j++) {
+                dst[j] = user_blob_start[off + j];
+            }
         }
         if (map_page_in(pml4, USER_IMAGE_BASE + off, phys,
-                        PTE_PRESENT | PTE_USER) != 0) {
+                        PTE_PRESENT | PTE_WRITABLE | PTE_USER) != 0) {
             kfailure("user: image map failed at 0x%p\n",
                      (void *)(uintptr_t)(USER_IMAGE_BASE + off));
             return;
@@ -88,7 +97,7 @@ void user_spawn_demo(void) {
         return;
     }
 
-    t = task_create_user(USER_IMAGE_BASE, USER_STACK_TOP - 8, pml4, "ring3-demo");
+    t = task_create_user(USER_IMAGE_BASE, USER_STACK_TOP - 8, pml4, "shell");
     if (t == 0) {
         kfailure("user: task_create_user failed\n");
         return;

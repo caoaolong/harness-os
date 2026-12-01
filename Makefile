@@ -10,12 +10,20 @@ BUILD_DIR  = build
 
 KERNEL = $(BUILD_DIR)/kernel.elf
 
-# Ring-3 demo: assembled, linked at USER_IMAGE_BASE, flattened and
-# embedded into the kernel by src/kernel/user_blob.S (.incbin).
+# Ring-3 shell: freestanding C, linked at USER_IMAGE_BASE, flattened
+# and embedded into the kernel by src/kernel/user_blob.S (.incbin).
 USER_DIR = $(SRC_DIR)/user
-USER_OBJ = $(BUILD_DIR)/user/hello.o
-USER_ELF = $(BUILD_DIR)/user/hello.elf
-USER_BIN = $(BUILD_DIR)/user/hello.bin
+USER_OBJ = $(BUILD_DIR)/user/shell.o
+USER_ELF = $(BUILD_DIR)/user/shell.elf
+USER_BIN = $(BUILD_DIR)/user/shell.bin
+
+# No libc in ring 3: keep the image position-independent-inert (large
+# code model for the 256 GiB window) and put zeroed globals in .data so
+# they are actually loaded, since only the flat blob is mapped.
+USER_CFLAGS = -std=c11 -ffreestanding -fno-builtin -fno-stack-protector \
+              -mno-red-zone -fno-pic -fno-pie -mcmodel=large \
+              -fno-zero-initialized-in-bss -fno-common -O0 \
+              -Wall -Wextra -Werror -I$(INC_DIR)
 
 CFLAGS = -std=c11 -ffreestanding -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -g -O0 -mcmodel=large -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(INC_DIR) -MMD -MP -Wall -Wextra -Werror
 ASFLAGS = -g -mcmodel=large
@@ -44,9 +52,9 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.S
 # The blob object needs the flattened user image to exist first.
 $(BUILD_DIR)/kernel/user_blob.o: $(USER_BIN)
 
-$(USER_OBJ): $(USER_DIR)/hello.S
+$(USER_OBJ): $(USER_DIR)/shell.c
 	mkdir -p $(dir $@)
-	$(CC) -c -o $@ $<
+	$(CC) $(USER_CFLAGS) -c -o $@ $<
 
 $(USER_ELF): $(USER_OBJ) $(USER_DIR)/user.ld
 	mkdir -p $(dir $@)

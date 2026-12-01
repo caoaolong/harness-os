@@ -42,6 +42,13 @@ task_t *sched_current(void) {
     return g_current[sched_cpu_index()];
 }
 
+task_t *sched_task_on_cpu(uint32_t cpu) {
+    if (cpu >= SCHED_MAX_CPUS) {
+        return 0;
+    }
+    return g_current[cpu];
+}
+
 uint64_t sched_switches(uint32_t cpu) {
     if (cpu >= SCHED_MAX_CPUS) {
         return 0;

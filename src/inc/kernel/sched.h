@@ -56,6 +56,9 @@ task_t *task_create_user(uint64_t rip, uint64_t rsp, uint64_t *pml4,
 uint32_t sched_cpu_index(void);
 task_t *sched_current(void);
 
+/* Task currently running on a given APIC id (NULL if that CPU is not up). */
+task_t *sched_task_on_cpu(uint32_t cpu);
+
 /* Give up the CPU now (int SCHED_YIELD_VECTOR). */
 void sched_yield(void);
 

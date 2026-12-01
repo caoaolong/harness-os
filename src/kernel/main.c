@@ -216,7 +216,7 @@ void kernel_main(harness_boot_info_t *boot_info)
     }
     init_sched();
     start_workers();
-    user_spawn_demo();
+    user_spawn_shell();
 
     ksuccess("long-mode kernel ready; enabling interrupts\n");
     __asm__ volatile("sti");

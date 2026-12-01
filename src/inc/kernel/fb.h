@@ -21,4 +21,7 @@ void fb_set_color(uint32_t rgb);
 void fb_putc(char c);
 void fb_write(const char *text);
 
+/* Wipe the whole framebuffer and home the cursor. */
+void fb_clear(void);
+
 #endif /* HARNESS_FB_H */

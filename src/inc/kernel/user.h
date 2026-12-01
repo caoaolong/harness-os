@@ -14,10 +14,15 @@
 #define USER_STACK_SIZE 0x1000ULL
 #define USER_STACK_TOP (USER_STACK_VADDR + USER_STACK_SIZE)
 
+/* Fixed image window: the flat blob plus room for .data/.bss, mapped
+   as zeroed pages so globals do not fault. */
+#define USER_IMAGE_PAGES 16ULL
+#define USER_IMAGE_SIZE (USER_IMAGE_PAGES * 0x1000ULL)
+
 /* True when [va, va+len) stays inside the user window. */
 int user_range_ok(uint64_t va, uint64_t len);
 
-/* Map the embedded ring-3 demo image and start it on the scheduler. */
-void user_spawn_demo(void);
+/* Map the embedded ring-3 shell image and start it on the scheduler. */
+void user_spawn_shell(void);
 
 #endif /* HARNESS_USER_H */

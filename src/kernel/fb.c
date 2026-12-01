@@ -175,3 +175,12 @@ void fb_write(const char *text) {
         fb_putc(*text++);
     }
 }
+
+void fb_clear(void) {
+    if (!s_ready) {
+        return;
+    }
+    fill_rect(0, 0, s_width, s_height, s_bg);
+    s_cx = 0;
+    s_cy = 0;
+}
