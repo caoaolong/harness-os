@@ -10,6 +10,21 @@
 
 #define SMP_TRAMPOLINE_PHYS 0x8000ULL
 #define SMP_TRAMPOLINE_PAGE (SMP_TRAMPOLINE_PHYS >> 12)
+#define SMP_MAX_CPUS 16
+
+static uint8_t g_cpu_ids[SMP_MAX_CPUS];
+static uint32_t g_cpu_count;
+
+uint32_t smp_cpu_count(void) {
+    return g_cpu_count;
+}
+
+uint8_t smp_cpu_apic_id(uint32_t index) {
+    if (index >= g_cpu_count) {
+        return 0xFF;
+    }
+    return g_cpu_ids[index];
+}
 
 extern char smp_trampoline_start[];
 extern char smp_trampoline_end[];
@@ -117,6 +132,8 @@ void init_smp(void) {
     }
 
     bsp_id = lapic_id();
+    g_cpu_ids[0] = (uint8_t)bsp_id;
+    g_cpu_count = 1;
     for (i = 0; i < madt->cpu_count; i++) {
         if ((madt->cpus[i].flags & 1u) != 0) {
             present++;
@@ -133,7 +150,8 @@ void init_smp(void) {
         if (cpu->apic_id == (uint8_t)bsp_id) {
             continue;
         }
-        if (start_one_ap(cpu->apic_id) == 0) {
+        if (g_cpu_count < SMP_MAX_CPUS && start_one_ap(cpu->apic_id) == 0) {
+            g_cpu_ids[g_cpu_count++] = cpu->apic_id;
             started++;
         }
     }
@@ -145,10 +163,12 @@ void ap_main(void) {
     gdt_reload_ap();
     idt_reload();
     lapic_ap_init();
+    apic_timer_start_calibrated();
 
     ksuccess("SMP AP apic_id=%u online\n", lapic_id());
     bootinfo_at_trampoline()->started = 1;
 
+    __asm__ volatile("sti");
     for (;;) {
         __asm__ volatile("hlt");
     }

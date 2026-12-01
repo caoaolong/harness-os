@@ -4,6 +4,7 @@
 #include <kernel/fb.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
+#include <kernel/ioapic.h>
 #include <kernel/kbd.h>
 #include <kernel/lapic.h>
 #include <kernel/memory/heap.h>
@@ -123,7 +124,11 @@ void kernel_main(harness_boot_info_t *boot_info)
 
     init_acpi(boot_info);
     init_lapic();
+    if (init_apic_timer(APIC_TIMER_DEFAULT_HZ) != 0) {
+        kfailure("APIC timer unavailable, PIT keeps the tick\n");
+    }
     init_smp();
+    init_ioapic();
 
     ksuccess("PML4=%p identity_map=0x0-0xffffffff\n", (void *)read_cr3());
     ksuccess("kernel stack=%uKiB\n", HARNESS_KERNEL_STACK_BYTES / 1024U);
@@ -135,10 +140,26 @@ void kernel_main(harness_boot_info_t *boot_info)
              (void *)(uintptr_t)boot_info->memory_map,
              (void *)(uintptr_t)boot_info->rsdp);
     boot_config_summary();
-    ksuccess("long-mode kernel ready; enabling timer+keyboard IRQ\n");
 
-    pic_unmask(0);
-    pic_unmask(1);
+    if (ioapic_active()) {
+        /* Modern path: keyboard via IOAPIC; APIC timer owns vector 32.
+           PIT stays masked at its RTE; PIC fully off the bus. */
+        ioapic_route_isa_irq(1, 33, lapic_id());
+        pic_disable();
+        if (apic_timer_ready()) {
+            ksuccess("interrupts: IRQ1 via IOAPIC, ticks via APIC timer\n");
+        } else {
+            kfailure("APIC timer failed, falling back to PIT IRQ0\n");
+            ioapic_route_isa_irq(0, 32, lapic_id());
+            ksuccess("interrupts: IRQ0/IRQ1 via IOAPIC (PIT tick)\n");
+        }
+    } else {
+        /* No MADT/IOAPIC: fall back to the legacy PIC. */
+        pic_unmask(0);
+        pic_unmask(1);
+        ksuccess("interrupts: IRQ0/IRQ1 via PIC\n");
+    }
+    ksuccess("long-mode kernel ready; enabling interrupts\n");
     __asm__ volatile("sti");
 
     for (;;) {

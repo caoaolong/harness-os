@@ -1,7 +1,7 @@
 #include <kernel/fb.h>
 #include <kernel/io.h>
+#include <kernel/ioapic.h>
 #include <kernel/kbd.h>
-#include <kernel/pic.h>
 #include <kernel/serial.h>
 
 #define KBD_DATA 0x60
@@ -71,14 +71,12 @@ int kbd_getc(void) {
 }
 
 static void kbd_echo(char c) {
+    /* Single kprintf per keystroke: one print_lock critical section. */
     if (c == '\b') {
-        /* Destructive backspace on both outputs. */
-        serial_write("\b \b");
-        fb_putc('\b');
-        return;
+        kprintf("\b \b");
+    } else {
+        kprintf("%c", c);
     }
-    serial_putc(c);
-    fb_putc(c);
 }
 
 static void kbd_handle_code(uint8_t sc) {
@@ -141,7 +139,7 @@ void handler_kbd(void) {
     /* The controller latches one byte; reading 0x60 deasserts the IRQ. */
     sc = inb(KBD_DATA);
     kbd_handle_code(sc);
-    pic_eoi(KBD_ISA_IRQ);
+    irq_eoi(KBD_ISA_IRQ);
 }
 
 void init_kbd(void) {

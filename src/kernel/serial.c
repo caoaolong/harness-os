@@ -2,6 +2,11 @@
 #include <kernel/io.h>
 #include <kernel/paging.h>
 #include <kernel/serial.h>
+#include <kernel/spinlock.h>
+
+/* All console output funnels through kprintf/ksuccess/kfailure, so one
+   IRQ-safe lock here serializes every CPU's serial + framebuffer writes. */
+static spinlock_t print_lock = SPINLOCK_INIT;
 
 #define COM1_BASE 0x3F8U
 #define COM1_LSR (COM1_BASE + 5)
@@ -112,6 +117,7 @@ static void kvprintf(void (*emit)(char), const char *format, va_list arguments) 
 
 void kprintf(const char *format, ...) {
     va_list serial_args, fb_args;
+    uint64_t flags = spin_lock_irqsave(&print_lock);
 
     va_start(serial_args, format);
     va_copy(fb_args, serial_args);
@@ -119,10 +125,13 @@ void kprintf(const char *format, ...) {
     va_end(serial_args);
     kvprintf(fb_emit, format, fb_args);
     va_end(fb_args);
+
+    spin_unlock_irqrestore(&print_lock, flags);
 }
 
 void ksuccess(const char *format, ...) {
     va_list serial_args, fb_args;
+    uint64_t flags = spin_lock_irqsave(&print_lock);
 
     serial_write("[" LOG_GREEN "SUCCESS" LOG_RESET "] ");
     fb_set_color(FB_GREEN);
@@ -135,10 +144,13 @@ void ksuccess(const char *format, ...) {
     va_end(serial_args);
     kvprintf(fb_emit, format, fb_args);
     va_end(fb_args);
+
+    spin_unlock_irqrestore(&print_lock, flags);
 }
 
 void kfailure(const char *format, ...) {
     va_list serial_args, fb_args;
+    uint64_t flags = spin_lock_irqsave(&print_lock);
 
     serial_write("[" LOG_RED "FAILURE" LOG_RESET "] ");
     fb_set_color(FB_RED);
@@ -151,4 +163,6 @@ void kfailure(const char *format, ...) {
     va_end(serial_args);
     kvprintf(fb_emit, format, fb_args);
     va_end(fb_args);
+
+    spin_unlock_irqrestore(&print_lock, flags);
 }

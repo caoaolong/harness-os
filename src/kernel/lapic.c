@@ -3,12 +3,18 @@
 #include <kernel/lapic.h>
 #include <kernel/memory/pmm.h>
 #include <kernel/memory/vmm.h>
+#include <kernel/pit.h>
 #include <kernel/serial.h>
+#include <kernel/timer.h>
 
 #define LAPIC_ID 0x020
 #define LAPIC_VER 0x030
 #define LAPIC_EOI 0x0B0
 #define LAPIC_SVR 0x0F0
+#define LAPIC_LVT_TIMER 0x320
+#define LAPIC_INIT_COUNT 0x380
+#define LAPIC_CUR_COUNT 0x390
+#define LAPIC_DIVIDE 0x3E0
 #define LAPIC_ICR_LOW 0x300
 #define LAPIC_ICR_HIGH 0x310
 
@@ -18,6 +24,9 @@
 #define APIC_BASE_ADDR_MASK 0xFFFFF000ULL
 
 #define LAPIC_SVR_ENABLE (1u << 8)
+#define LAPIC_TIMER_PERIODIC (1u << 17)
+#define LAPIC_LVT_MASKED (1u << 16)
+#define LAPIC_DIVIDE_BY_16 0x3u
 
 #define ICR_VECTOR_MASK 0xFFu
 #define ICR_DELIVERY_INIT (5u << 8)
@@ -36,6 +45,8 @@ static void lapic_halt(const char *msg) {
         __asm__ volatile("cli\n\thlt");
     }
 }
+
+static uint32_t g_apic_timer_init_count;
 
 static uint32_t lapic_read(uint32_t reg) {
     return g_lapic[reg / 4];
@@ -158,4 +169,101 @@ int lapic_ready(void) {
 
 uint32_t lapic_bsp_id(void) {
     return g_bsp_apic_id;
+}
+
+void lapic_timer_start(uint32_t init_count, uint8_t vector) {
+    if (g_lapic == 0) {
+        lapic_halt("lapic_timer_start before init_lapic");
+    }
+
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_LVT_MASKED);
+    lapic_write(LAPIC_INIT_COUNT, 0);
+
+    lapic_write(LAPIC_DIVIDE, LAPIC_DIVIDE_BY_16);
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_TIMER_PERIODIC | vector);
+    lapic_write(LAPIC_INIT_COUNT, init_count);
+}
+
+void lapic_timer_stop(void) {
+    if (g_lapic == 0) {
+        return;
+    }
+
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_LVT_MASKED);
+    lapic_write(LAPIC_INIT_COUNT, 0);
+}
+
+void lapic_timer_calib_start(void) {
+    if (g_lapic == 0) {
+        lapic_halt("lapic_timer_calib_start before init_lapic");
+    }
+
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_LVT_MASKED);
+    lapic_write(LAPIC_INIT_COUNT, 0);
+    lapic_write(LAPIC_DIVIDE, LAPIC_DIVIDE_BY_16);
+    lapic_write(LAPIC_LVT_TIMER, LAPIC_LVT_MASKED);
+    lapic_write(LAPIC_INIT_COUNT, 0xFFFFFFFFu);
+}
+
+uint32_t lapic_timer_current(void) {
+    if (g_lapic == 0) {
+        lapic_halt("lapic_timer_current before init_lapic");
+    }
+    return lapic_read(LAPIC_CUR_COUNT);
+}
+
+int init_apic_timer(uint32_t freq_hz) {
+    uint32_t end_count;
+    uint32_t elapsed;
+    uint32_t init_count;
+    uint64_t ticks_per_sec;
+
+    if (g_lapic == 0 || freq_hz == 0) {
+        return -1;
+    }
+
+    /* Interrupts are still off here; calibration needs a quiet window. */
+    lapic_timer_stop();
+
+    if (pit_ch2_oneshot_start(PIT_CALIBRATE_MS) != 0) {
+        return -1;
+    }
+
+    lapic_timer_calib_start();
+    while (!pit_ch2_expired()) {
+        cpu_pause();
+    }
+
+    end_count = lapic_timer_current();
+    pit_ch2_stop();
+    lapic_timer_stop();
+
+    elapsed = 0xFFFFFFFFu - end_count;
+    if (elapsed == 0) {
+        return -1;
+    }
+
+    ticks_per_sec = ((uint64_t)elapsed * 1000u) / (uint64_t)PIT_CALIBRATE_MS;
+    init_count = (uint32_t)(ticks_per_sec / (uint64_t)freq_hz);
+    if (init_count == 0) {
+        return -1;
+    }
+
+    g_apic_timer_init_count = init_count;
+    timer_set_hz(freq_hz);
+    lapic_timer_start(init_count, APIC_TIMER_VECTOR);
+    ksuccess("APIC timer: periodic vec=%u init_count=%u hz=%u\n", (unsigned int)APIC_TIMER_VECTOR,
+             init_count, freq_hz);
+    return 0;
+}
+
+void apic_timer_start_calibrated(void) {
+    if (g_apic_timer_init_count == 0) {
+        return;
+    }
+    lapic_timer_start(g_apic_timer_init_count, APIC_TIMER_VECTOR);
+}
+
+int apic_timer_ready(void) {
+    return g_apic_timer_init_count != 0;
 }
