@@ -3,6 +3,7 @@
 #include <kernel/kbd.h>
 #include <kernel/sched.h>
 #include <kernel/serial.h>
+#include <kernel/syscall.h>
 #include <kernel/timer.h>
 
 static idt_entry_t idt[IDT_SIZE];
@@ -34,6 +35,7 @@ extern void isr_default(void);
 extern void isr_timer(void);
 extern void isr_kbd(void);
 extern void isr_yield(void);
+extern void isr_syscall(void);
 extern void isr_spurious7(void);
 extern void isr_spurious15(void);
 extern void isr_spurious(void);
@@ -100,6 +102,7 @@ static const char *vector_name(uint64_t vector) {
     case 34: return "sched_yield";
     case 39: return "irq7_spurious";
     case 47: return "irq15_spurious";
+    case SYSCALL_VECTOR: return "syscall";
     case 256: return "default";
     default: return "unknown";
     }
@@ -125,9 +128,23 @@ uint64_t isr_dispatch(exception_frame_t *frame) {
         handler_kbd();
         return (uint64_t)(uintptr_t)frame;
     }
+    if (frame->vector == SYSCALL_VECTOR) {
+        return handler_syscall(frame);
+    }
     if (frame->vector == 39 || frame->vector == 47 || frame->vector == 255) {
         /* Spurious PIC IRQ: no EOI, just return. */
         return (uint64_t)(uintptr_t)frame;
+    }
+    if ((frame->cs & 3u) == 3u) {
+        /* A ring-3 fault kills only that task; the kernel keeps going. */
+        kfailure("user fault: %s vector=%u err=0x%x rip=0x%p cr2=0x%p\n",
+                 vector_name(frame->vector), (unsigned int)frame->vector,
+                 (unsigned int)frame->error_code, (void *)frame->rip,
+                 (void *)read_cr2());
+        if (sched_current() != 0) {
+            sched_current()->state = TASK_DONE;
+        }
+        return schedule_from_irq(frame);
     }
     if (frame->vector == 14) {
         kfailure("page_fault err=0x%x rip=0x%p cr2=0x%p\n",

@@ -91,6 +91,7 @@ DEF_ISR isr_default,         256, 0
 DEF_ISR isr_timer,           32, 0
 DEF_ISR isr_kbd,             33, 0
 DEF_ISR isr_yield,           34, 0
+DEF_ISR isr_syscall,        128, 0
 DEF_ISR isr_spurious7,      39, 0
 DEF_ISR isr_spurious15,     47, 0
 DEF_ISR isr_spurious,       255, 0

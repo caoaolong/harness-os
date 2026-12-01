@@ -3,11 +3,13 @@
 #include <kernel/lapic.h>
 #include <kernel/memory/heap.h>
 #include <kernel/memory/pmm.h>
+#include <kernel/memory/vmm.h>
 #include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
 #include <kernel/spinlock.h>
 #include <kernel/timer.h>
+#include <kernel/tss.h>
 
 typedef struct cpu_runqueue {
     task_t *head;
@@ -57,9 +59,12 @@ static void idle_init(task_t *idle, uint32_t cpu) {
     idle->pid = 0;
     idle->state = TASK_READY;
     idle->wake_jiffies = 0;
+    idle->pml4 = 0;
+    idle->kstack_top = 0;
     idle->on_ready = 0;
     idle->on_cpu = 1;
     idle->is_idle = 1;
+    idle->is_user = 0;
     idle->cpu = (uint8_t)cpu;
 }
 
@@ -195,9 +200,12 @@ task_t *task_create(void (*entry)(void), const char *name) {
     t->sleep_next = 0;
     t->next = 0;
     t->wake_jiffies = 0;
+    t->pml4 = 0;
+    t->kstack_top = 0;
     t->on_ready = 0;
     t->on_cpu = 0;
     t->is_idle = 0;
+    t->is_user = 0;
     t->cpu = 0;
 
     /* Craft the trap frame the first iretq will consume, so a new task
@@ -213,6 +221,70 @@ task_t *task_create(void (*entry)(void), const char *name) {
     frame->rsp = top - 8;  /* ABI: 8 mod 16 at function entry */
     frame->ss = KERNEL_DATA_SEG;
     t->rsp = (uint64_t)(uintptr_t)frame;
+    t->kstack_top = top;
+
+    target = pick_cpu();
+    t->cpu = (uint8_t)target;
+    ready_enqueue(target, t);
+
+    return t;
+}
+
+task_t *task_create_user(uint64_t rip, uint64_t rsp, uint64_t *pml4,
+                         const char *name) {
+    task_t *t;
+    uint8_t *stack;
+    uintptr_t top;
+    exception_frame_t *frame;
+    uint32_t target;
+    uint64_t i;
+
+    if (!g_sched_on || pml4 == 0) {
+        return 0;
+    }
+
+    t = (task_t *)kmalloc(sizeof(*t));
+    if (t == 0) {
+        return 0;
+    }
+    stack = (uint8_t *)(uintptr_t)alloc_pages(TASK_STACK_PAGES);
+    if (stack == 0) {
+        kfree(t);
+        return 0;
+    }
+    for (i = 0; i < PAGE_SIZE * TASK_STACK_PAGES; i++) {
+        stack[i] = 0;
+    }
+
+    t->entry = 0;
+    t->name = name != 0 ? name : "user";
+    t->stack_page = stack;
+    t->pid = __sync_fetch_and_add(&g_next_pid, 1);
+    t->state = TASK_READY;
+    t->sleep_next = 0;
+    t->next = 0;
+    t->wake_jiffies = 0;
+    t->pml4 = pml4;
+    t->on_ready = 0;
+    t->on_cpu = 0;
+    t->is_idle = 0;
+    t->is_user = 1;
+    t->cpu = 0;
+
+    /* First iretq drops to ring 3: CS/SS carry RPL=3, so the CPU pops
+       SS:RSP too and loads them into the user context. */
+    top = (uintptr_t)stack + PAGE_SIZE * TASK_STACK_PAGES;
+    frame = (exception_frame_t *)(top - sizeof(*frame));
+    for (i = 0; i < sizeof(*frame); i++) {
+        ((uint8_t *)frame)[i] = 0;
+    }
+    frame->rip = rip;
+    frame->cs = USER_CODE_SEG;
+    frame->rflags = 0x202; /* IF=1, reserved bit 1 */
+    frame->rsp = rsp;
+    frame->ss = USER_DATA_SEG;
+    t->rsp = (uint64_t)(uintptr_t)frame;
+    t->kstack_top = top;
 
     target = pick_cpu();
     t->cpu = (uint8_t)target;
@@ -269,6 +341,21 @@ void sched_wake_sleepers(void) {
     spin_unlock_irqrestore(&g_sleep_lock, flags);
 }
 
+/* Move this CPU onto the task's address space and arm the TSS stack for
+   the next ring-3 -> ring-0 transition. read_cr3() is per-CPU, so an SMP
+   switch never trusts another CPU's cached root. */
+static void activate_task(task_t *t) {
+    uint64_t *root = t->pml4 != 0 ? t->pml4 : vmm_master_pml4();
+    uint64_t want = (uint64_t)(uintptr_t)root;
+
+    if (read_cr3() != want) {
+        vmm_switch_active(root);
+    }
+    if (t->kstack_top != 0) {
+        tss_set_rsp0(t->kstack_top);
+    }
+}
+
 uint64_t schedule_from_irq(exception_frame_t *frame) {
     uint32_t cpu;
     task_t *cur;
@@ -305,5 +392,6 @@ uint64_t schedule_from_irq(exception_frame_t *frame) {
         g_switches[cpu]++;
     }
     g_current[cpu] = next;
+    activate_task(next);
     return next->rsp;
 }

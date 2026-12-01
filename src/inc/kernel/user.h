@@ -1,0 +1,23 @@
+#ifndef HARNESS_USER_H
+#define HARNESS_USER_H
+
+#include <stdint.h>
+
+/* User window: 256 GiB, far above any identity-mapped RAM, and small
+   enough to fit one 1 GiB PDPT slot (see vmm_new_user_pml4). */
+#define USER_IMAGE_BASE 0x0000004000000000ULL
+#define USER_REGION_SIZE 0x0000000000200000ULL /* 2 MiB */
+#define USER_IMAGE_END (USER_IMAGE_BASE + USER_REGION_SIZE)
+
+/* Stack sits inside the same window, above the tiny demo image. */
+#define USER_STACK_VADDR (USER_IMAGE_BASE + 0x00100000ULL)
+#define USER_STACK_SIZE 0x1000ULL
+#define USER_STACK_TOP (USER_STACK_VADDR + USER_STACK_SIZE)
+
+/* True when [va, va+len) stays inside the user window. */
+int user_range_ok(uint64_t va, uint64_t len);
+
+/* Map the embedded ring-3 demo image and start it on the scheduler. */
+void user_spawn_demo(void);
+
+#endif /* HARNESS_USER_H */

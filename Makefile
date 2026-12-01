@@ -10,6 +10,13 @@ BUILD_DIR  = build
 
 KERNEL = $(BUILD_DIR)/kernel.elf
 
+# Ring-3 demo: assembled, linked at USER_IMAGE_BASE, flattened and
+# embedded into the kernel by src/kernel/user_blob.S (.incbin).
+USER_DIR = $(SRC_DIR)/user
+USER_OBJ = $(BUILD_DIR)/user/hello.o
+USER_ELF = $(BUILD_DIR)/user/hello.elf
+USER_BIN = $(BUILD_DIR)/user/hello.bin
+
 CFLAGS = -std=c11 -ffreestanding -mno-red-zone -fno-pic -fno-pie -fno-stack-protector -g -O0 -mcmodel=large -fno-asynchronous-unwind-tables -fno-unwind-tables -I$(INC_DIR) -MMD -MP -Wall -Wextra -Werror
 ASFLAGS = -g -mcmodel=large
 
@@ -33,6 +40,20 @@ $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.S
 	mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c -o $@ $<
+
+# The blob object needs the flattened user image to exist first.
+$(BUILD_DIR)/kernel/user_blob.o: $(USER_BIN)
+
+$(USER_OBJ): $(USER_DIR)/hello.S
+	mkdir -p $(dir $@)
+	$(CC) -c -o $@ $<
+
+$(USER_ELF): $(USER_OBJ) $(USER_DIR)/user.ld
+	mkdir -p $(dir $@)
+	$(LD) -T $(USER_DIR)/user.ld -o $@ $(USER_OBJ)
+
+$(USER_BIN): $(USER_ELF)
+	$(OBJCOPY) -O binary $< $@
 
 $(KERNEL): $(KERNEL_OBJS) $(KERNEL_DIR)/kernel.ld
 	mkdir -p $(dir $@)

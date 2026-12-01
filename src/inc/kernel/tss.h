@@ -22,6 +22,7 @@ typedef struct tss64 {
     uint16_t iomap_base;
 } __attribute__((packed)) tss64_t;
 
+/* Current CPU's TSS: the ring-3 -> ring-0 stack used by int/trap gates. */
 void tss_set_rsp0(uint64_t rsp0);
 
 #endif /* HARNESS_TSS_H */

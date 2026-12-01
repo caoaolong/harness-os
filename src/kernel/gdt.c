@@ -1,8 +1,16 @@
+#include <kernel/cpu.h>
 #include <kernel/gdt.h>
 #include <kernel/tss.h>
 
-static tss64_t g_tss;
+static tss64_t g_tss[GDT_TSS_SLOTS];
 static gdt_entry_t gdt[GDT_SIZE];
+
+/* APIC id selects this CPU's TSS descriptor and rsp0. CPUID works before
+   the LAPIC MMIO window is mapped, so init_gdt can already pick the right
+   slot for the BSP. */
+static uint32_t tss_cpu(void) {
+    return cpu_apic_id() & 0xFFu;
+}
 
 void set_gdt_entry(int selector, uint32_t base, uint32_t limit, uint16_t attr) {
     gdt_entry_t *entry;
@@ -68,11 +76,13 @@ static void set_tss_entry(int selector, uint64_t base, uint32_t limit) {
 }
 
 static void load_tss(void) {
-    __asm__ volatile("ltr %0" : : "r"((uint16_t)TSS_SEG) : "memory");
+    uint16_t selector = (uint16_t)TSS_SEG_FOR_CPU(tss_cpu());
+
+    __asm__ volatile("ltr %0" : : "r"(selector) : "memory");
 }
 
 void tss_set_rsp0(uint64_t rsp0) {
-    g_tss.rsp0 = rsp0;
+    g_tss[tss_cpu()].rsp0 = rsp0;
 }
 
 uint64_t gdt_base(void) {
@@ -111,12 +121,18 @@ void init_gdt(void) {
                   SEG_ATTR_P | SEG_ATTR_DPL3 | SEG_NORMAL | SEG_TYPE_CODE | SEG_TYPE_RW |
                       SEG_ATTR_L | SEG_ATTR_G);
 
-    /* 0x30: single-CPU TSS. rsp0 is filled in when user mode arrives. */
-    for (i = 0; i < (int)sizeof(g_tss); i++) {
-        ((volatile uint8_t *)&g_tss)[i] = 0;
+    /* 0x30..: one TSS per possible APIC id. Each CPU LTRs its own
+       descriptor, so an AP no longer inherits the BSP's busy TSS. */
+    for (i = 0; i < GDT_TSS_SLOTS; i++) {
+        int j;
+
+        for (j = 0; j < (int)sizeof(g_tss[i]); j++) {
+            ((volatile uint8_t *)&g_tss[i])[j] = 0;
+        }
+        g_tss[i].iomap_base = sizeof(g_tss[i]);
+        set_tss_entry(TSS_SEG_FOR_CPU((uint32_t)i),
+                      (uint64_t)(uintptr_t)&g_tss[i], sizeof(g_tss[i]) - 1);
     }
-    g_tss.iomap_base = sizeof(g_tss);
-    set_tss_entry(TSS_SEG, (uint64_t)(uintptr_t)&g_tss, sizeof(g_tss) - 1);
 
     load_gdt();
     load_tss();
@@ -127,9 +143,8 @@ void gdt_reload(void) {
     load_tss();
 }
 
-/* AP entry: reload the shared GDT but leave TR alone. The single TSS
-   descriptor is already marked busy by the BSP's LTR; a second LTR
-   would #GP before the AP has an IDT. Per-CPU TSS comes later. */
+/* AP entry: reload the shared GDT and install this CPU's own TSS. */
 void gdt_reload_ap(void) {
     load_gdt();
+    load_tss();
 }

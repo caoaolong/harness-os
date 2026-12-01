@@ -34,6 +34,13 @@ int unmap_page(uint64_t vaddr);
 /* Resolve a mapped virtual address; returns 0 and fills *paddr_out. */
 int translate_page(uint64_t vaddr, uint64_t *paddr_out);
 
+/* Same, in an explicit root (used by syscalls on the caller's PML4). */
+int translate_page_in(uint64_t *pml4, uint64_t vaddr, uint64_t *paddr_out);
+
+/* Fresh user address space: kernel half shared, [start,end) shadowed with
+   a private PD table. The range must fit one 1 GiB PDPT slot. */
+uint64_t *vmm_new_user_pml4(uint64_t start, uint64_t end);
+
 /* Master root is the long-lived kernel table; active is what CR3 tracks.
    Task switch will move active between roots; single root for now. */
 uint64_t *vmm_master_pml4(void);

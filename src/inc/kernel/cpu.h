@@ -40,6 +40,20 @@ static inline void cpuid(uint32_t leaf, uint32_t *eax, uint32_t *ebx, uint32_t *
     }
 }
 
+/* CPUID.01:EBX[31:24]: initial APIC ID. Available before LAPIC MMIO is
+   mapped, so the per-CPU TSS can be selected during early GDT setup. */
+static inline uint32_t cpu_apic_id(void) {
+    uint32_t eax, ebx, ecx, edx;
+
+    __asm__ volatile("cpuid"
+                     : "=a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx)
+                     : "a"(1), "c"(0));
+    (void)eax;
+    (void)ecx;
+    (void)edx;
+    return ebx >> 24;
+}
+
 /* CPUID.01:EDX[9]: local APIC present. */
 static inline int cpu_has_apic(void) {
     uint32_t eax = 0, ebx = 0, ecx = 0, edx = 0;

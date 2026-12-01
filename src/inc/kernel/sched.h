@@ -28,9 +28,12 @@ typedef struct task {
     int pid;
     task_state_t state;
     uint64_t wake_jiffies;
+    uint64_t *pml4;      /* user address space, NULL for kernel threads */
+    uint64_t kstack_top; /* ring-3 -> ring-0 stack top (TSS.rsp0) */
     uint8_t on_ready;
     uint8_t on_cpu;
     uint8_t is_idle;
+    uint8_t is_user;
     uint8_t cpu; /* apic id of the runqueue / last CPU it ran on */
 } task_t;
 
@@ -43,6 +46,11 @@ void sched_cpu_init(void);
 /* Spawn a kernel thread; it is placed on a runqueue and preempted by the
    timer. Returns NULL on allocation failure. */
 task_t *task_create(void (*entry)(void), const char *name);
+
+/* Spawn a ring-3 task. pml4 owns the user mappings; the kernel stack is
+   allocated here and becomes TSS.rsp0 while the task runs. */
+task_t *task_create_user(uint64_t rip, uint64_t rsp, uint64_t *pml4,
+                         const char *name);
 
 /* This CPU's APIC id and the task currently running on it. */
 uint32_t sched_cpu_index(void);

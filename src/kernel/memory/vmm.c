@@ -6,7 +6,6 @@
 #define ENTRIES_PER_TABLE 512
 
 static uint64_t *master_pml4;
-static uint64_t *active_pml4;
 
 static inline uint64_t pte_addr(uint64_t entry) {
     return entry & PTE_ADDR_MASK;
@@ -132,6 +131,14 @@ int map_page_in(uint64_t *pml4, uint64_t vaddr, uint64_t paddr, uint64_t flags) 
         return -1;
     }
 
+    /* User mappings need U/S set at every level or the walk fails in
+       ring 3 before the leaf is even reached. */
+    if (flags & PTE_USER) {
+        pml4[i4] |= PTE_USER;
+        pdpt[i3] |= PTE_USER;
+        pd[i2] |= PTE_USER;
+    }
+
     pt[i1] = (paddr & PTE_ADDR_MASK) | flags;
     invlpg(vaddr);
     return 0;
@@ -166,23 +173,32 @@ int translate_page(uint64_t vaddr, uint64_t *paddr_out) {
     return 0;
 }
 
+int translate_page_in(uint64_t *pml4, uint64_t vaddr, uint64_t *paddr_out) {
+    uint64_t *leaf = walk_leaf(pml4, vaddr);
+
+    if (leaf == 0 || !(*leaf & PTE_PRESENT) || paddr_out == 0) {
+        return -1;
+    }
+    *paddr_out = pte_addr(*leaf) | (vaddr & (PAGE_SIZE - 1));
+    return 0;
+}
+
 uint64_t *vmm_master_pml4(void) {
     return master_pml4;
 }
 
 uint64_t *vmm_active_pml4(void) {
-    return active_pml4 != 0 ? active_pml4 : master_pml4;
+    /* CR3 is per-CPU; never cache it in a global. */
+    return (uint64_t *)(uintptr_t)read_cr3();
 }
 
 void vmm_switch_active(uint64_t *root) {
     if (root == 0) {
         root = master_pml4;
     }
-    if (root == active_pml4) {
-        return;
-    }
+    /* Always load: the cached pointer would be global, but CR3 is per-CPU,
+       so an SMP task switch must not trust another CPU's cache. */
     load_cr3((uint64_t)(uintptr_t)root);
-    active_pml4 = root;
 }
 
 static int map_framebuffer(const harness_boot_info_t *boot) {
@@ -243,8 +259,96 @@ void init_vmm(const harness_boot_info_t *boot) {
 
     load_cr3((uint64_t)(uintptr_t)master_pml4);
     flush_tlb_all();
-    active_pml4 = master_pml4;
 
     ksuccess("VMM up: CR3=0x%p identity 0x0-0x%p 4K pages\n", (void *)read_cr3(),
              (void *)phys_end);
+}
+
+/* The user window must fit inside one 1 GiB PDPT slot, which keeps the
+   private PD table small and lets the kernel share slot 0 verbatim. */
+static int user_slot_ok(uint64_t start, uint64_t end, uint64_t *slot_out) {
+    uint64_t s = (start >> 30) & 0x1FF;
+    uint64_t e = ((end - 1) >> 30) & 0x1FF;
+
+    if (end <= start || s != e) {
+        return -1;
+    }
+    *slot_out = s;
+    return 0;
+}
+
+static void copy_page(void *dst, const void *src) {
+    uint64_t *d = (uint64_t *)dst;
+    const uint64_t *s = (const uint64_t *)src;
+    uint64_t i;
+
+    for (i = 0; i < PAGE_SIZE / sizeof(uint64_t); i++) {
+        d[i] = s[i];
+    }
+}
+
+uint64_t *vmm_new_user_pml4(uint64_t start, uint64_t end) {
+    uint64_t *master = vmm_master_pml4();
+    uint64_t *pml4;
+    uint64_t *pdpt;
+    uint64_t *pd;
+    uint64_t *master_pdpt;
+    uint64_t slot;
+    uint64_t pml4_page;
+    uint64_t pdpt_page;
+    uint64_t pd_page;
+    uint32_t i;
+
+    if (master == 0 || user_slot_ok(start, end, &slot) != 0) {
+        return 0;
+    }
+    pml4_page = alloc_page();
+    pdpt_page = alloc_page();
+    pd_page = alloc_page();
+    if (pml4_page == PMM_INVALID_ADDR || pdpt_page == PMM_INVALID_ADDR ||
+        pd_page == PMM_INVALID_ADDR) {
+        if (pml4_page != PMM_INVALID_ADDR) {
+            free_page(pml4_page);
+        }
+        if (pdpt_page != PMM_INVALID_ADDR) {
+            free_page(pdpt_page);
+        }
+        if (pd_page != PMM_INVALID_ADDR) {
+            free_page(pd_page);
+        }
+        return 0;
+    }
+
+    pml4 = (uint64_t *)(uintptr_t)pml4_page;
+    pdpt = (uint64_t *)(uintptr_t)pdpt_page;
+    pd = (uint64_t *)(uintptr_t)pd_page;
+
+    zero_page(pml4);
+    zero_page(pd);
+
+    /* Keep every kernel half unchanged (identity map, framebuffer). */
+    for (i = 1; i < ENTRIES_PER_TABLE; i++) {
+        pml4[i] = master[i];
+    }
+    if (!(master[0] & PTE_PRESENT)) {
+        free_page(pml4_page);
+        free_page(pdpt_page);
+        free_page(pd_page);
+        return 0;
+    }
+    master_pdpt = table_from_entry(master[0]);
+    if (master_pdpt == 0) {
+        free_page(pml4_page);
+        free_page(pdpt_page);
+        free_page(pd_page);
+        return 0;
+    }
+
+    /* Clone the kernel PDPT, then shadow the user slot with a private PD
+       so two address spaces never share user mappings. */
+    copy_page(pdpt, master_pdpt);
+    pdpt[slot] = pd_page | PTE_PRESENT | PTE_WRITABLE | PTE_USER;
+    pml4[0] = (master[0] & ~PTE_ADDR_MASK) | (pdpt_page & PTE_ADDR_MASK) | PTE_USER;
+
+    return pml4;
 }

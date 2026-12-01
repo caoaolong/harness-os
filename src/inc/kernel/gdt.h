@@ -12,9 +12,13 @@
 #define USER_CODE_SEG (5 * 8 | 3)
 #define TSS_SEG (6 * 8)
 
+/* One TSS per possible APIC id; each descriptor takes two GDT slots. */
 #define GDT_TSS_BASE_INDEX 6
-#define GDT_TSS_SLOTS 1
+#define GDT_TSS_SLOTS 256
 #define GDT_SIZE (GDT_TSS_BASE_INDEX + GDT_TSS_SLOTS * 2)
+
+/* Selector of the TSS owned by a CPU (16 bytes per descriptor). */
+#define TSS_SEG_FOR_CPU(cpu) (TSS_SEG + ((cpu) & 0xFF) * 16)
 
 #define SEG_ATTR_G (1 << 15)
 #define SEG_ATTR_D (1 << 14)

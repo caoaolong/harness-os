@@ -17,7 +17,9 @@
 #include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
+#include <kernel/syscall.h>
 #include <kernel/timer.h>
+#include <kernel/user.h>
 
 #define HARNESS_KERNEL_STACK_BYTES (64U * 1024U)
 #define SCHED_WORKERS_PER_CPU 2U
@@ -154,6 +156,7 @@ void kernel_main(harness_boot_info_t *boot_info)
        on the firmware tables left by ExitBootServices. */
     init_gdt();
     init_idt();
+    init_syscall();
 
     if (!long_mode_active()) {
         kfailure("long mode became inactive after gdt/idt init\n");
@@ -213,6 +216,7 @@ void kernel_main(harness_boot_info_t *boot_info)
     }
     init_sched();
     start_workers();
+    user_spawn_demo();
 
     ksuccess("long-mode kernel ready; enabling interrupts\n");
     __asm__ volatile("sti");
