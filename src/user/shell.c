@@ -157,7 +157,9 @@ static void run_command(char *cmd) {
 }
 
 __attribute__((section(".text.start"), noreturn)) void _start(void) {
-    u_puts("\nHarnessOS shell (ring 3)\n");
+    /* Wipe the kernel boot log so the shell opens on a clean screen. */
+    u_clear();
+    u_puts("HarnessOS shell (ring 3)\n");
     u_puts("type 'help' for commands\n");
 
     for (;;) {
