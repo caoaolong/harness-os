@@ -25,4 +25,8 @@ int user_range_ok(uint64_t va, uint64_t len);
 /* Map the embedded ring-3 shell image and start it on the scheduler. */
 void user_spawn_shell(void);
 
+/* Release a user address space created for the fixed window above. Called
+   by the scheduler when the task that owned it is reaped. */
+void user_free_address_space(uint64_t *pml4);
+
 #endif /* HARNESS_USER_H */

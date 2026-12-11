@@ -100,10 +100,20 @@ void user_spawn_shell(void) {
     t = task_create_user(USER_IMAGE_BASE, USER_STACK_TOP - 8, pml4, "shell");
     if (t == 0) {
         kfailure("user: task_create_user failed\n");
+        user_free_address_space(pml4);
         return;
     }
 
     ksuccess("user: pid=%u ring3 rip=0x%p rsp=0x%p\n", (unsigned)t->pid,
              (void *)(uintptr_t)USER_IMAGE_BASE,
              (void *)(uintptr_t)(USER_STACK_TOP - 8));
+}
+
+void user_free_address_space(uint64_t *pml4) {
+    if (pml4 == 0) {
+        return;
+    }
+    if (vmm_free_user_pml4(pml4, USER_IMAGE_BASE, USER_IMAGE_END) != 0) {
+        kfailure("user: address space free failed for PML4=%p\n", (void *)pml4);
+    }
 }

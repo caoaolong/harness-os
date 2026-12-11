@@ -2,6 +2,7 @@
 #include <kernel/acpi.h>
 #include <kernel/config.h>
 #include <kernel/fb.h>
+#include <kernel/fpu.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
 #include <kernel/ioapic.h>
@@ -106,6 +107,9 @@ void kernel_main(harness_boot_info_t *boot_info)
     init_gdt();
     init_idt();
     init_syscall();
+    /* SSE must be on before any task exists: the scheduler saves a 512-byte
+       FXSAVE area per task from the very first switch. */
+    fpu_init();
 
     if (!long_mode_active()) {
         kfailure("long mode became inactive after gdt/idt init\n");
@@ -164,13 +168,16 @@ void kernel_main(harness_boot_info_t *boot_info)
         ksuccess("interrupts: IRQ0/IRQ1 via PIC\n");
     }
     init_sched();
+    fpu_selftest_start();
     user_spawn_shell();
 
     ksuccess("long-mode kernel ready; enabling interrupts\n");
     __asm__ volatile("sti");
 
     for (;;) {
-        /* BSP idle: the scheduler resumes a task on the next tick */
+        /* BSP idle: the scheduler resumes a task on the next tick. Zombies
+           are freed here, with the kernel address space active. */
         __asm__ volatile("hlt");
+        sched_reap_zombies();
     }
 }

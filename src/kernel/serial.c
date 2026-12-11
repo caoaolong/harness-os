@@ -48,14 +48,46 @@ static void fb_emit(char character) {
     fb_putc(character);
 }
 
+static void emit_unsigned(void (*emit)(char), uint64_t value) {
+    char digits[20];
+    size_t count = 0;
+
+    do {
+        digits[count++] = (char)('0' + (value % 10));
+        value /= 10;
+    } while (value != 0);
+    while (count != 0) {
+        emit(digits[--count]);
+    }
+}
+
+static void emit_hex(void (*emit)(char), uint64_t value) {
+    char digits[16];
+    size_t count = 0;
+
+    do {
+        digits[count++] = (char)hex_digit((unsigned int)(value & 0xF));
+        value >>= 4;
+    } while (value != 0);
+    while (count != 0) {
+        emit(digits[--count]);
+    }
+}
+
 static void kvprintf(void (*emit)(char), const char *format, va_list arguments) {
     while (*format != '\0') {
+        int long_arg = 0;
+
         if (*format != '%') {
             emit(*format++);
             continue;
         }
 
         ++format;
+        if (*format == 'l') {
+            long_arg = 1;
+            ++format;
+        }
         switch (*format) {
         case 's': {
             const char *text = va_arg(arguments, const char *);
@@ -71,36 +103,36 @@ static void kvprintf(void (*emit)(char), const char *format, va_list arguments) 
         case 'c':
             emit((char)va_arg(arguments, int));
             break;
-        case 'u': {
-            unsigned int value = va_arg(arguments, unsigned int);
-            char digits[10];
-            size_t count = 0;
-            do {
-                digits[count++] = (char)('0' + value % 10);
-                value /= 10;
-            } while (value != 0);
-            while (count != 0) {
-                emit(digits[--count]);
+        case 'd': {
+            int64_t value = long_arg ? va_arg(arguments, long) : va_arg(arguments, int);
+
+            if (value < 0) {
+                emit('-');
+                emit_unsigned(emit, (uint64_t)0 - (uint64_t)value);
+            } else {
+                emit_unsigned(emit, (uint64_t)value);
             }
+            break;
+        }
+        case 'u': {
+            uint64_t value =
+                long_arg ? va_arg(arguments, unsigned long) : va_arg(arguments, unsigned int);
+
+            emit_unsigned(emit, value);
             break;
         }
         case 'x':
         case 'p': {
             uint64_t value;
-            char digits[16];
-            size_t count = 0;
+
             if (*format == 'p') {
                 value = (uint64_t)(uintptr_t)va_arg(arguments, void *);
+            } else if (long_arg) {
+                value = va_arg(arguments, unsigned long);
             } else {
                 value = va_arg(arguments, unsigned int);
             }
-            do {
-                digits[count++] = (char)hex_digit((unsigned int)(value & 0xF));
-                value >>= 4;
-            } while (value != 0);
-            while (count != 0) {
-                emit(digits[--count]);
-            }
+            emit_hex(emit, value);
             break;
         }
         case '%':

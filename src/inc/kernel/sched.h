@@ -25,6 +25,7 @@ typedef struct task {
     void (*entry)(void);
     const char *name;
     void *stack_page;
+    void *fpu_area; /* 512-byte FXSAVE area, NULL when SSE is unavailable */
     int pid;
     task_state_t state;
     uint64_t wake_jiffies;
@@ -46,6 +47,10 @@ void sched_cpu_init(void);
 /* Spawn a kernel thread; it is placed on a runqueue and preempted by the
    timer. Returns NULL on allocation failure. */
 task_t *task_create(void (*entry)(void), const char *name);
+
+/* Same, but pinned to one APIC id: used by the FPU self-test and, later,
+   by inference workers that must own a core. */
+task_t *task_create_on(void (*entry)(void), const char *name, uint32_t cpu);
 
 /* Spawn a ring-3 task. pml4 owns the user mappings; the kernel stack is
    allocated here and becomes TSS.rsp0 while the task runs. */
@@ -70,6 +75,11 @@ void sched_wake_sleepers(void);
 
 /* Timer hook: pick the next task and return the stack pointer to resume. */
 uint64_t schedule_from_irq(exception_frame_t *frame);
+
+/* Free the address space, kernel stack, FPU area and task struct of every
+   finished task. Idle loops call this: it must run with the kernel (master)
+   address space active, never on the dying task's stack. */
+void sched_reap_zombies(void);
 
 /* Context switches performed on a CPU (diagnostics). */
 uint64_t sched_switches(uint32_t cpu);

@@ -1,5 +1,6 @@
 #include <kernel/acpi.h>
 #include <kernel/cpu.h>
+#include <kernel/fpu.h>
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
 #include <kernel/lapic.h>
@@ -163,6 +164,7 @@ void init_smp(void) {
 void ap_main(void) {
     gdt_reload_ap();
     idt_reload();
+    fpu_init_cpu();
     lapic_ap_init();
     apic_timer_start_calibrated();
     sched_cpu_init();
@@ -173,5 +175,6 @@ void ap_main(void) {
     __asm__ volatile("sti");
     for (;;) {
         __asm__ volatile("hlt");
+        sched_reap_zombies();
     }
 }

@@ -41,6 +41,11 @@ int translate_page_in(uint64_t *pml4, uint64_t vaddr, uint64_t *paddr_out);
    a private PD table. The range must fit one 1 GiB PDPT slot. */
 uint64_t *vmm_new_user_pml4(uint64_t start, uint64_t end);
 
+/* Release everything vmm_new_user_pml4 and map_page_in created for that
+   window: mapped pages, PTs, the private PD, the cloned PDPT and the PML4.
+   Returns 0 on success, -1 if the root is not a user address space. */
+int vmm_free_user_pml4(uint64_t *pml4, uint64_t start, uint64_t end);
+
 /* Master root is the long-lived kernel table; active is what CR3 tracks.
    Task switch will move active between roots; single root for now. */
 uint64_t *vmm_master_pml4(void);

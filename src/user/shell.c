@@ -113,6 +113,48 @@ static void u_put_u64_3(u64 value) {
     u_write(1, digits, sizeof(digits));
 }
 
+static void u_put_hex(u64 value) {
+    static const char hex[] = "0123456789abcdef";
+    int i;
+    int started = 0;
+
+    for (i = 15; i >= 0; i--) {
+        int digit = (int)((value >> (i * 4)) & 0xFu);
+
+        if (digit != 0 || started || i == 0) {
+            started = 1;
+            u_write(1, &hex[digit], 1);
+        }
+    }
+}
+
+/* Physical memory picture: what the allocator still owns, and how much is
+   pinned for the inference engine. Mirrors SYS_MEMINFO. */
+static void u_mem(void) {
+    harness_meminfo_t info;
+    i64 rc = syscall3(SYS_MEMINFO, 0, (i64)(unsigned long)&info, 0);
+
+    if (rc != 0) {
+        u_puts("mem: unavailable\n");
+        return;
+    }
+
+    u_puts("mem: free ");
+    u_put_u64(info.free_pages);
+    u_puts("/");
+    u_put_u64(info.total_pages);
+    u_puts(" pages (");
+    u_put_u64(info.total_pages != 0 ? (info.free_pages * 100) / info.total_pages : 0);
+    u_puts("%), page=");
+    u_put_u64(info.page_size);
+    u_puts("B\n");
+    u_puts("mem: inference reserve ");
+    u_put_u64(info.inference_size >> 20);
+    u_puts(" MiB @ 0x");
+    u_put_hex(info.inference_base);
+    u_puts("\n");
+}
+
 static char g_line[128];
 
 static void run_command(char *cmd) {
@@ -124,7 +166,7 @@ static void run_command(char *cmd) {
     }
 
     if (u_strcmp(cmd, "help") == 0) {
-        u_puts("commands: help echo uptime pid ps clear exit\n");
+        u_puts("commands: help echo uptime pid ps mem clear exit\n");
     } else if (u_starts_with(cmd, "echo ")) {
         u_puts(cmd + 5);
         u_puts("\n");
@@ -144,6 +186,8 @@ static void run_command(char *cmd) {
         u_puts("\n");
     } else if (u_strcmp(cmd, "ps") == 0) {
         u_ps();
+    } else if (u_strcmp(cmd, "mem") == 0) {
+        u_mem();
     } else if (u_strcmp(cmd, "clear") == 0) {
         u_clear();
     } else if (u_strcmp(cmd, "exit") == 0) {

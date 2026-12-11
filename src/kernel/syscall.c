@@ -2,6 +2,7 @@
 #include <kernel/gdt.h>
 #include <kernel/idt.h>
 #include <kernel/kbd.h>
+#include <kernel/memory/pmm.h>
 #include <kernel/sched.h>
 #include <kernel/serial.h>
 #include <kernel/smp.h>
@@ -68,6 +69,22 @@ static void sys_ps(void) {
     kprintf("uptime %ums\n", (unsigned)uptime_ms());
 }
 
+static void sys_meminfo(exception_frame_t *frame) {
+    harness_meminfo_t info;
+
+    info.total_pages = pmm_total_pages();
+    info.free_pages = pmm_free_pages();
+    info.page_size = PAGE_SIZE;
+    info.inference_base = inference_reserve_base();
+    info.inference_size = inference_reserve_size();
+
+    if (copy_to_user((void *)(uintptr_t)frame->rsi, &info, sizeof(info)) != 0) {
+        frame->rax = (uint64_t)-1;
+        return;
+    }
+    frame->rax = 0;
+}
+
 uint64_t handler_syscall(exception_frame_t *frame) {
     task_t *cur = sched_current();
     uint64_t num = frame->rax;
@@ -109,11 +126,15 @@ uint64_t handler_syscall(exception_frame_t *frame) {
         serial_write("\033[2J\033[H");
         frame->rax = 0;
         break;
+    case SYS_MEMINFO:
+        sys_meminfo(frame);
+        break;
     case SYS_EXIT:
         if (cur != 0) {
             ksuccess("user: pid=%u exit(%u)\n", (unsigned)cur->pid,
                      (unsigned)frame->rdi);
-            /* TODO: reap the task and free its PML4 + kernel stack. */
+            /* The scheduler queues the task for reaping as soon as it has
+               switched away; see sched_reap_zombies(). */
             cur->state = TASK_DONE;
         }
         return schedule_from_irq(frame);

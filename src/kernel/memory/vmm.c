@@ -352,3 +352,58 @@ uint64_t *vmm_new_user_pml4(uint64_t start, uint64_t end) {
 
     return pml4;
 }
+
+/* Tear down an address space built by vmm_new_user_pml4: every page table
+   under the private PD, every page mapped by it, then the tables
+   themselves. The kernel half is shared with the master table and must not
+   be touched, which is why the walk starts at the user slot. */
+int vmm_free_user_pml4(uint64_t *pml4, uint64_t start, uint64_t end) {
+    uint64_t *pdpt;
+    uint64_t *pd;
+    uint64_t slot;
+    uint32_t i;
+    uint32_t j;
+
+    if (pml4 == 0 || pml4 == master_pml4 ||
+        user_slot_ok(start, end, &slot) != 0) {
+        return -1;
+    }
+    if (!(pml4[0] & PTE_PRESENT)) {
+        return -1;
+    }
+    pdpt = table_from_entry(pml4[0]);
+    if (pdpt == 0 || !(pdpt[slot] & PTE_PRESENT)) {
+        return -1;
+    }
+    pd = table_from_entry(pdpt[slot]);
+    if (pd == 0) {
+        return -1;
+    }
+
+    for (i = 0; i < ENTRIES_PER_TABLE; i++) {
+        uint64_t *pt;
+
+        if (!(pd[i] & PTE_PRESENT) || (pd[i] & PTE_HUGE)) {
+            continue;
+        }
+        pt = table_from_entry(pd[i]);
+        if (pt == 0) {
+            continue;
+        }
+        for (j = 0; j < ENTRIES_PER_TABLE; j++) {
+            if (pt[j] & PTE_PRESENT) {
+                if (!(pt[j] & PTE_HUGE)) {
+                    free_page(pte_addr(pt[j]));
+                }
+                pt[j] = 0;
+            }
+        }
+        free_page((uint64_t)(uintptr_t)pt);
+        pd[i] = 0;
+    }
+
+    free_page((uint64_t)(uintptr_t)pd);
+    free_page((uint64_t)(uintptr_t)pdpt);
+    free_page((uint64_t)(uintptr_t)pml4);
+    return 0;
+}
